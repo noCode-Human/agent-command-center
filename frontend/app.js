@@ -65,10 +65,13 @@ async function poll() {
 
 function renderAgentBar() {
   $('agent-bar').innerHTML = S.agents.map(a => `
-    <div class="pill${a.available ? ' on' : ''}" style="--c:${a.color || '#888'}">
+    <button class="pill${a.available ? ' on' : ''}" style="--c:${a.color || '#888'}" data-agent-id="${a.id}" title="Click for setup info">
       <span class="dot"></span>${esc(a.name)}
-    </div>
+    </button>
   `).join('');
+  $('agent-bar').querySelectorAll('[data-agent-id]').forEach(btn => {
+    btn.addEventListener('click', () => openAgentModal(btn.dataset.agentId));
+  });
 }
 
 function populateAgentSelects() {
@@ -104,6 +107,24 @@ function renderBoard() {
       </div>
     `).join('');
     $('add-btn').addEventListener('click', openModal);
+
+    // Column drop targets
+    board.querySelectorAll('.col').forEach(col => {
+      col.addEventListener('dragover', e => {
+        e.preventDefault();
+        e.dataTransfer.dropEffect = 'move';
+        col.classList.add('drag-over');
+      });
+      col.addEventListener('dragleave', e => {
+        if (!col.contains(e.relatedTarget)) col.classList.remove('drag-over');
+      });
+      col.addEventListener('drop', e => {
+        e.preventDefault();
+        col.classList.remove('drag-over');
+        const taskId = e.dataTransfer.getData('text/plain');
+        if (taskId) handleDrop(taskId, col.dataset.status);
+      });
+    });
   }
 
   const byStatus = {};
@@ -119,6 +140,15 @@ function renderBoard() {
     container.innerHTML = byStatus[id].map(cardHTML).join('');
     container.querySelectorAll('.card').forEach(el => {
       el.addEventListener('click', () => openDetail(el.dataset.id));
+      el.addEventListener('dragstart', e => {
+        e.dataTransfer.setData('text/plain', el.dataset.id);
+        e.dataTransfer.effectAllowed = 'move';
+        setTimeout(() => el.classList.add('dragging'), 0);
+      });
+      el.addEventListener('dragend', () => {
+        el.classList.remove('dragging');
+        document.querySelectorAll('.drag-over').forEach(c => c.classList.remove('drag-over'));
+      });
     });
   });
 }
@@ -127,7 +157,7 @@ function cardHTML(t) {
   const agent = agentById(t.agent_id);
   const ts = t.started_at || t.created_at;
   return `
-    <div class="card ${t.status}${t.id === S.sel ? ' sel' : ''}" data-id="${t.id}">
+    <div class="card ${t.status}${t.id === S.sel ? ' sel' : ''}" data-id="${t.id}" draggable="true">
       <div class="card-title">${esc(t.title)}</div>
       <div class="card-meta">
         <span class="badge" style="--c:${agent?.color || '#555'}">${esc(agent?.name || 'unassigned')}</span>
@@ -181,7 +211,10 @@ function renderDetail(t) {
       </div>
       <div class="field">
         <label>Working Directory <span class="hint">(overrides agent default)</span></label>
-        <input id="d-dir" type="text" value="${esc(t.working_dir || '')}" placeholder="/path/to/your/project" autocomplete="off">
+        <div class="dir-picker">
+          <input id="d-dir" type="text" value="${esc(t.working_dir || '')}" placeholder="Click to browse…" readonly>
+          <button type="button" class="dir-btn" id="d-dir-btn">📁</button>
+        </div>
       </div>
       <div class="field">
         <label>Agent</label>
@@ -252,11 +285,12 @@ function wireDetail(taskId) {
     if (t && e.target.value !== (t.description || '')) patchTask(taskId, { description: e.target.value });
   });
 
-  $('d-dir').addEventListener('blur', e => {
-    const t = S.tasks.find(x => x.id === taskId);
-    const dir = e.target.value.trim() || null;
-    if (t && dir !== (t.working_dir || null)) patchTask(taskId, { working_dir: dir });
+  const openDetailDirPicker = () => openDirBrowser($('d-dir').value || null, p => {
+    $('d-dir').value = p;
+    patchTask(taskId, { working_dir: p });
   });
+  $('d-dir').onclick     = openDetailDirPicker;
+  $('d-dir-btn').onclick = openDetailDirPicker;
 
   $('d-agent').addEventListener('change', e => {
     const agent_id = e.target.value || null;
@@ -350,6 +384,216 @@ function syncTask(t) {
   if (i >= 0) S.tasks[i] = t; else S.tasks.unshift(t);
 }
 
+// ── Drag and drop ─────────────────────────────────────────────────────
+
+async function handleDrop(taskId, targetStatus) {
+  const task = S.tasks.find(t => t.id === taskId);
+  if (!task || task.status === targetStatus) return;
+
+  if (targetStatus === 'running') {
+    if (!task.agent_id) {
+      // No agent — open detail so user can pick one, then dispatch
+      openDetail(taskId);
+      return;
+    }
+    const agent = S.agents.find(a => a.id === task.agent_id);
+    if (!agent?.available) {
+      alert(`${agent?.name || 'Agent'} not available on this machine`);
+      return;
+    }
+    await doDispatch(taskId, task.agent_id, task.working_dir);
+    return;
+  }
+
+  // All other targets: cancel if running, then set status
+  if (task.status === 'running') {
+    try {
+      const t = await api('POST', `/api/tasks/${taskId}/cancel`);
+      syncTask(t);
+    } catch(e) { /* already finished */ }
+  }
+
+  const updated = await api('PATCH', `/api/tasks/${taskId}`, { status: targetStatus });
+  syncTask(updated);
+  renderBoard();
+
+  if (S.sel === taskId) {
+    const t = S.tasks.find(x => x.id === taskId);
+    if (t) patchDetail(t);
+    if (targetStatus === 'running') startSSE(taskId);
+    else stopSSE();
+  }
+}
+
+// ── Agent info modal ──────────────────────────────────────────────────
+
+function openAgentModal(agentId) {
+  const agent = S.agents.find(a => a.id === agentId);
+  if (!agent) return;
+  renderAgentModal(agent);
+  $('am-bg').classList.remove('hidden');
+}
+
+function closeAgentModal() {
+  $('am-bg').classList.add('hidden');
+}
+
+function copyBtn(text) {
+  const btn = document.createElement('button');
+  btn.className = 'am-copy';
+  btn.textContent = '📋';
+  btn.onclick = () => {
+    navigator.clipboard.writeText(text).then(() => {
+      btn.textContent = '✓';
+      btn.classList.add('copied');
+      setTimeout(() => { btn.textContent = '📋'; btn.classList.remove('copied'); }, 1800);
+    });
+  };
+  return btn;
+}
+
+function renderAgentModal(agent) {
+  const modal = $('am-modal');
+  modal.innerHTML = '';
+
+  // Head
+  const head = document.createElement('div');
+  head.className = 'modal-head';
+
+  const titleRow = document.createElement('div');
+  titleRow.className = 'am-title';
+
+  const dot = document.createElement('span');
+  dot.className = 'dot';
+  dot.style.cssText = `--c:${agent.color || '#888'}; width:10px; height:10px; box-shadow:0 0 6px ${agent.color || '#888'}`;
+
+  const h2 = document.createElement('h2');
+  h2.textContent = agent.name;
+
+  const badge = document.createElement('span');
+  badge.className = `status-pill ${agent.available ? 'done' : 'failed'}`;
+  badge.textContent = agent.available ? 'available' : 'not found';
+
+  titleRow.append(dot, h2, badge);
+
+  const closeBtn = document.createElement('button');
+  closeBtn.textContent = '✕';
+  closeBtn.onclick = closeAgentModal;
+
+  head.append(titleRow, closeBtn);
+
+  // Body
+  const body = document.createElement('div');
+  body.className = 'am-body';
+
+  // Command template section
+  const cmdSection = document.createElement('div');
+  cmdSection.className = 'am-section';
+  const cmdLabel = document.createElement('label');
+  cmdLabel.textContent = 'Command Template (agents.json)';
+  const cmdRow = document.createElement('div');
+  cmdRow.className = 'am-code-row';
+  const cmdCode = document.createElement('code');
+  cmdCode.className = 'am-code';
+  cmdCode.textContent = agent.command_template || '—';
+  cmdRow.append(cmdCode, copyBtn(agent.command_template || ''));
+  cmdSection.append(cmdLabel, cmdRow);
+  body.appendChild(cmdSection);
+
+  // Setup notes
+  if (agent.setup_notes) {
+    const noteSection = document.createElement('div');
+    noteSection.className = 'am-section';
+    const noteLabel = document.createElement('label');
+    noteLabel.textContent = 'Setup Notes';
+    const noteText = document.createElement('p');
+    noteText.className = 'am-note';
+    noteText.textContent = agent.setup_notes;
+    noteSection.append(noteLabel, noteText);
+    body.appendChild(noteSection);
+  }
+
+  // Setup prompt
+  if (agent.setup_prompt) {
+    const promptSection = document.createElement('div');
+    promptSection.className = 'am-section';
+    const promptLabel = document.createElement('label');
+    promptLabel.textContent = 'Prompt to Give This Agent';
+    const promptRow = document.createElement('div');
+    promptRow.className = 'am-prompt-row';
+    const pre = document.createElement('pre');
+    pre.className = 'am-prompt';
+    pre.textContent = agent.setup_prompt;
+    promptRow.append(pre, copyBtn(agent.setup_prompt));
+    promptSection.append(promptLabel, promptRow);
+    body.appendChild(promptSection);
+  }
+
+  modal.append(head, body);
+}
+
+// ── Directory browser ─────────────────────────────────────────────────
+
+const DB = { cb: null, current: null };
+
+function openDirBrowser(startPath, cb) {
+  DB.cb = cb;
+  $('db-bg').classList.remove('hidden');
+  browseTo(startPath || null);
+}
+
+function closeDirBrowser() {
+  $('db-bg').classList.add('hidden');
+  DB.cb = null;
+  DB.current = null;
+}
+
+async function browseTo(dirPath) {
+  const url = dirPath ? `/api/browse?path=${encodeURIComponent(dirPath)}` : '/api/browse';
+  $('db-list').innerHTML = '<div class="db-empty">Loading…</div>';
+  try {
+    const data = await api('GET', url);
+    DB.current = data.path;
+    renderDirBrowser(data);
+  } catch(e) {
+    $('db-crumb').innerHTML = '';
+    $('db-list').innerHTML = `<div class="db-error">${esc(e.message)}</div>`;
+  }
+}
+
+function renderDirBrowser(data) {
+  // Crumb
+  const crumb = $('db-crumb');
+  crumb.innerHTML = '';
+  if (data.parent) {
+    const upBtn = document.createElement('button');
+    upBtn.className = 'db-up';
+    upBtn.textContent = '← ' + (data.parent.split('/').pop() || '/');
+    upBtn.onclick = () => browseTo(data.parent);
+    crumb.appendChild(upBtn);
+  }
+  const pathEl = document.createElement('span');
+  pathEl.className = 'db-path';
+  pathEl.textContent = data.path;
+  crumb.appendChild(pathEl);
+
+  // List
+  const list = $('db-list');
+  list.innerHTML = '';
+  if (!data.dirs.length) {
+    list.innerHTML = '<div class="db-empty">No subdirectories</div>';
+    return;
+  }
+  data.dirs.forEach(name => {
+    const fullPath = data.path + '/' + name;
+    const el = document.createElement('div');
+    el.className = 'db-entry' + (name.startsWith('.') ? ' hidden-dir' : '');
+    el.innerHTML = `<span class="db-icon">📁</span><span class="db-dirname">${esc(name)}</span>`;
+    el.onclick = () => browseTo(fullPath);
+    list.appendChild(el);
+  });
+}
+
 // ── Modal ─────────────────────────────────────────────────────────────
 
 function openModal() {
@@ -369,9 +613,15 @@ async function init() {
   await poll();
   setInterval(poll, 3000);
 
+  // New task modal
   $('modal-close-btn').onclick  = closeModal;
   $('modal-cancel-btn').onclick = closeModal;
   $('modal-bg').onclick = e => { if (e.target === $('modal-bg')) closeModal(); };
+
+  // Create form dir picker
+  const openCreateDirPicker = () => openDirBrowser($('f-dir').value || null, p => { $('f-dir').value = p; });
+  $('f-dir').onclick     = openCreateDirPicker;
+  $('f-dir-btn').onclick = openCreateDirPicker;
 
   $('create-form').onsubmit = async e => {
     e.preventDefault();
@@ -388,11 +638,24 @@ async function init() {
     } catch(e) { alert(`Create failed: ${e.message}`); }
   };
 
+  // Agent info modal
+  $('am-bg').onclick = e => { if (e.target === $('am-bg')) closeAgentModal(); };
+
+  // Dir browser modal
+  $('db-close').onclick  = closeDirBrowser;
+  $('db-cancel').onclick = closeDirBrowser;
+  $('db-bg').onclick     = e => { if (e.target === $('db-bg')) closeDirBrowser(); };
+  $('db-select').onclick = () => {
+    if (DB.current && DB.cb) { DB.cb(DB.current); closeDirBrowser(); }
+  };
+
   document.addEventListener('keydown', e => {
     const tag = document.activeElement?.tagName;
     if (e.key === 'Escape') {
-      if (!$('modal-bg').classList.contains('hidden')) closeModal();
-      else if (S.sel) closeDetail();
+      if (!$('am-bg').classList.contains('hidden'))    { closeAgentModal(); return; }
+      if (!$('db-bg').classList.contains('hidden'))    { closeDirBrowser(); return; }
+      if (!$('modal-bg').classList.contains('hidden')) { closeModal(); return; }
+      if (S.sel) closeDetail();
     }
     if (e.key === 'n' && !e.metaKey && !e.ctrlKey && !e.altKey && (tag === 'BODY' || !tag)) {
       openModal();

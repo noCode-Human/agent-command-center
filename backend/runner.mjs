@@ -52,7 +52,8 @@ export function run(task, agent) {
   outputBuffers.set(task.id, '');
   emit(task.id, 'status', { status: 'running' });
 
-  const proc = spawn(cmd, { shell: true, cwd, env: { ...process.env } });
+  // stdio: stdin ignored so agents don't hang waiting for input that never arrives
+  const proc = spawn(cmd, { shell: true, cwd, env: { ...process.env }, stdio: ['ignore', 'pipe', 'pipe'] });
   processes.set(task.id, proc);
 
   const onData = chunk => {

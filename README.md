@@ -38,7 +38,7 @@ Each agent entry:
     "id": "claude",
     "name": "Claude Code",
     "color": "#FF6B35",
-    "command_template": "claude -p \"{prompt}\"",
+    "command_template": "claude --dangerously-skip-permissions -p \"{prompt}\"",
     "detect": "which claude",
     "working_dir": null
   }

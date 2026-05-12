@@ -1,5 +1,7 @@
 import express from 'express';
 import { randomUUID } from 'node:crypto';
+import { readdirSync } from 'node:fs';
+import { homedir } from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { tasks } from './db.mjs';
@@ -102,6 +104,22 @@ app.get('/api/tasks/:id/stream', (req, res) => {
 
   // Running — subscribe to new chunks only (client has current output from task state)
   subscribe(task.id, res);
+});
+
+// ── Directory browser ─────────────────────────────────────────────────
+
+app.get('/api/browse', (req, res) => {
+  const dir = path.resolve(req.query.path || homedir());
+  try {
+    const dirs = readdirSync(dir, { withFileTypes: true })
+      .filter(e => e.isDirectory())
+      .map(e => e.name)
+      .sort((a, b) => a.toLowerCase().localeCompare(b.toLowerCase()));
+    const parent = path.dirname(dir) !== dir ? path.dirname(dir) : null;
+    res.json({ path: dir, parent, dirs });
+  } catch (e) {
+    res.status(400).json({ error: e.message });
+  }
 });
 
 // ── Health ────────────────────────────────────────────────────────────

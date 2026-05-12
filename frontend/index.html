@@ -35,7 +35,10 @@
         </div>
         <div class="field">
           <label>Working Directory <span class="hint">(optional — leave blank for agent default)</span></label>
-          <input id="f-dir" type="text" placeholder="/path/to/your/project" autocomplete="off">
+          <div class="dir-picker">
+            <input id="f-dir" type="text" placeholder="Click to browse…" readonly>
+            <button type="button" class="dir-btn" id="f-dir-btn">📁</button>
+          </div>
         </div>
         <div class="field">
           <label>Agent</label>
@@ -48,6 +51,27 @@
           <button type="submit" class="btn purple">Create Task</button>
         </div>
       </form>
+    </div>
+  </div>
+
+  <!-- Agent Info Modal -->
+  <div id="am-bg" class="modal-bg hidden">
+    <div id="am-modal" class="modal am-modal"></div>
+  </div>
+
+  <!-- Directory Browser Modal -->
+  <div id="db-bg" class="modal-bg hidden">
+    <div class="modal db-modal">
+      <div class="modal-head">
+        <h2>Select Working Directory</h2>
+        <button id="db-close">✕</button>
+      </div>
+      <div id="db-crumb" class="db-crumb"></div>
+      <div id="db-list" class="db-list"></div>
+      <div class="form-actions">
+        <button type="button" class="btn ghost" id="db-cancel">Cancel</button>
+        <button type="button" class="btn purple" id="db-select">Use This Folder</button>
+      </div>
     </div>
   </div>
 
