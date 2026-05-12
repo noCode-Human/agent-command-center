@@ -1,0 +1,34 @@
+{
+  "claude": {
+    "id": "claude",
+    "name": "Claude Code",
+    "color": "#FF6B35",
+    "command_template": "claude -p \"{prompt}\"",
+    "detect": "which claude",
+    "working_dir": null
+  },
+  "openclaw": {
+    "id": "openclaw",
+    "name": "OpenClaw",
+    "color": "#4ECDC4",
+    "command_template": "openclaw run \"{prompt}\"",
+    "detect": "which openclaw",
+    "working_dir": null
+  },
+  "codex": {
+    "id": "codex",
+    "name": "Codex CLI",
+    "color": "#45B7D1",
+    "command_template": "codex \"{prompt}\"",
+    "detect": "which codex",
+    "working_dir": null
+  },
+  "hermes": {
+    "id": "hermes",
+    "name": "Hermes",
+    "color": "#96CEB4",
+    "command_template": "hermes \"{prompt}\"",
+    "detect": "which hermes",
+    "working_dir": null
+  }
+}

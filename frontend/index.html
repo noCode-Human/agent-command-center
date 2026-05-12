@@ -1,0 +1,56 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Agent Command Center</title>
+  <link rel="stylesheet" href="styles.css">
+</head>
+<body>
+  <header>
+    <div class="logo">◆ Agent Command Center</div>
+    <div id="agent-bar"></div>
+  </header>
+
+  <main id="main">
+    <div id="board" class="board"></div>
+    <aside id="detail" class="detail hidden"></aside>
+  </main>
+
+  <!-- New Task Modal -->
+  <div id="modal-bg" class="modal-bg hidden">
+    <div class="modal">
+      <div class="modal-head">
+        <h2>New Task</h2>
+        <button id="modal-close-btn">✕</button>
+      </div>
+      <form id="create-form">
+        <div class="field">
+          <label>Title</label>
+          <input id="f-title" type="text" placeholder="What needs to be done?" required autocomplete="off">
+        </div>
+        <div class="field">
+          <label>Prompt / Description</label>
+          <textarea id="f-desc" rows="4" placeholder="Detailed instructions for the agent..."></textarea>
+        </div>
+        <div class="field">
+          <label>Working Directory <span class="hint">(optional — leave blank for agent default)</span></label>
+          <input id="f-dir" type="text" placeholder="/path/to/your/project" autocomplete="off">
+        </div>
+        <div class="field">
+          <label>Agent</label>
+          <select id="f-agent">
+            <option value="">— assign later —</option>
+          </select>
+        </div>
+        <div class="form-actions">
+          <button type="button" id="modal-cancel-btn" class="btn ghost">Cancel</button>
+          <button type="submit" class="btn purple">Create Task</button>
+        </div>
+      </form>
+    </div>
+  </div>
+
+  <script src="app.js"></script>
+</body>
+</html>

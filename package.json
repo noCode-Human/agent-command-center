@@ -1,0 +1,12 @@
+{
+  "name": "agent-command-center",
+  "version": "1.0.0",
+  "type": "module",
+  "scripts": {
+    "start": "node backend/server.mjs",
+    "dev": "node --watch backend/server.mjs"
+  },
+  "dependencies": {
+    "express": "^4.21.2"
+  }
+}
